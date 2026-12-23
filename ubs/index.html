@@ -20,6 +20,10 @@ label+input{margin-bottom:16px}
 input{width:100%;font:inherit;padding:14px;border:1px solid #51625f;border-radius:8px;background:#fff;color:inherit}
 button{width:100%;font:inherit;font-weight:600;margin-top:12px;padding:14px;border:0;border-radius:8px;background:#0b6e63;color:#fff;cursor:pointer}
 button:disabled{opacity:.6}
+.l{background:none;color:#0b6e63;text-decoration:underline}
+.bt{display:block;text-align:center;font-weight:600;padding:14px;border-radius:8px;background:#0b6e63;color:#fff;text-decoration:none}
+h2{font-size:22px;margin:0 0 16px}.d{font-size:16px;color:#51625f;margin:0}
+textarea{width:100%;margin-top:16px;padding:12px;font:14px/1.4 ui-monospace,monospace;border:1px solid #d3dcda;border-radius:8px;background:#fff;color:inherit;word-break:break-all}
 #msg{min-height:28px;margin:14px 0}
 .erro{color:#b3192b;font-weight:600}
 .av{font-size:16px;color:#51625f;border-top:1px solid #d3dcda;padding-top:16px;margin-top:24px}
@@ -33,7 +37,26 @@ button:disabled{opacity:.6}
 <input id="s" name="password" type="password" autocomplete="current-password" required>
 <label class="c"><input type="checkbox" id="ver">Mostrar senha</label>
 <label class="c"><input type="checkbox" id="fica">Continuar conectado neste aparelho (não marque em computador do hospital)</label>
-<button id="b">Entrar</button></form>
+<button id="b">Entrar</button>
+<button type="button" class="l" id="ir" hidden>Primeira vez? Criar meu acesso</button></form>
+<form id="n" hidden><h2>Criar meu acesso</h2>
+<label for="nn">Nome completo</label>
+<input id="nn" autocomplete="name" maxlength="80" required>
+<label for="nu">Usuário que você quer usar</label>
+<input id="nu" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="30" required>
+<label for="ns">Senha (mínimo de 8 caracteres)</label>
+<input id="ns" type="password" autocomplete="new-password" minlength="8" maxlength="80" required>
+<label for="nr">Repita a senha</label>
+<input id="nr" type="password" autocomplete="new-password" maxlength="80" required>
+<p class="d">Crie uma senha só para este site. Ninguém vê a sua senha, nem quem autoriza.</p>
+<button id="nb">Criar pedido</button>
+<button type="button" class="l volta">Voltar</button></form>
+<div id="p" hidden><h2>Falta só enviar o pedido</h2>
+<p>Mande este pedido para quem te passou o site. Seu acesso começa a funcionar depois que a pessoa autorizar.</p>
+<a class="bt" id="wa" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>
+<button type="button" id="cp">Copiar pedido</button>
+<textarea id="pt" readonly rows="7" aria-label="Pedido de acesso"></textarea>
+<button type="button" class="l volta">Voltar para a tela de entrada</button></div>
 <p id="msg" role="status">Abrindo…</p>
 <p class="av">Material de apoio para profissionais de saúde. O conteúdo ainda não foi revisado por médico experiente: confira dose e conduta antes de usar.</p>
 <noscript>Este guia precisa de JavaScript ligado no navegador.</noscript>
@@ -62,9 +85,12 @@ async function baixa(){
 }
 function decifra(k,u){return crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(0,12)},k,u.slice(12))}
 function aes(raw){return crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt'])}
-async function chaveDe(usuario,senha,cab){
+async function deriva(usuario,senha,cab){
   var k=await crypto.subtle.importKey('raw',new TextEncoder().encode(norm(usuario)+'\n'+norm(senha)),'PBKDF2',false,['deriveBits']);
-  k=await aes(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:de64(cab.sal),iterations:600000},k,256));
+  return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:de64(cab.sal),iterations:600000},k,256));
+}
+async function chaveDe(usuario,senha,cab){
+  var k=await aes(await deriva(usuario,senha,cab));
   for(var i=0;i<cab.acessos.length;i++){try{return new Uint8Array(await decifra(k,de64(cab.acessos[i])))}catch(e){}}
   return null;
 }
@@ -79,13 +105,38 @@ async function abre(usuario,senha){
   var g=usuario===undefined&&lida(),chave=null;
   if(usuario!==undefined){
     chave=await chaveDe(usuario,senha,arq.cab);
-    if(!chave){pede('Usuário ou senha incorretos. Confira e tente de novo.',true);return}
+    if(!chave){pede('Usuário ou senha incorretos, ou o acesso ainda não foi autorizado.',true);return}
     limpa();try{($('fica').checked?localStorage:sessionStorage).setItem(CH,b64(chave))}catch(e){}
   }else chave=de64(g);
   try{await mostra(chave)}catch(e){limpa();pede('Seu acesso mudou. Entre de novo.',true)}
 }
 $('ver').addEventListener('change',function(){$('s').type=this.checked?'text':'password'});
 $('f').addEventListener('submit',function(e){e.preventDefault();abre($('u').value,$('s').value)});
+function tela(id){['f','n','p'].forEach(function(i){$(i).hidden=i!==id});diz('');scrollTo(0,0)}
+$('ir').addEventListener('click',function(){tela('n');$('nn').focus()});
+document.querySelectorAll('.volta').forEach(function(b){b.addEventListener('click',function(){tela('f')})});
+// O pedido leva a chave derivada da senha, cifrada para quem administra. A senha não sai do aparelho.
+$('n').addEventListener('submit',async function(e){
+  e.preventDefault();
+  var u=norm($('nu').value),s=$('ns').value;
+  if(!/^[a-z0-9._-]{3,30}$/.test(u)){diz('No usuário, use de 3 a 30 letras ou números, sem símbolos.',true);return}
+  if(norm(s).length<8){diz('A senha precisa ter pelo menos 8 caracteres.',true);return}
+  if(s!==$('nr').value){diz('As duas senhas estão diferentes.',true);return}
+  $('nb').disabled=true;diz('Criando o pedido…');
+  try{
+    await baixa();
+    var d=await deriva(u,s,arq.cab),k=await crypto.subtle.importKey('spki',de64('MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyhN0Y1dks/ALtvxP+QjJ3tWkVHyi/k6cmt5fsg1PCRRzNI9NC3tqRhr9DjGUeFtSCd8EKonxVthWn3jwE7AP4GooSpjmz+2/CzAkHPwy74E597FfWSGjd7InH4eMCTPbbHYq79i9gK3gLJt7qzc522N2Rv6WvvnsNKNpQeSVxiGZIoAxKk1VJmhDqdUeMaioPMy0GzzGCoKAOXB6u7+DP1kfwNPS800j1Ivl96jgdSus+IrWG+nz3Df7UGU0HPXOrw9DWQS7Nzb5mKbSETTrOMSj1ig8qlrX8eqJjmHsLX007xfDPzuG1l9e0i2X7sDcaq3CJebF87yU3s5sEAr0QQIDAQAB'),{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
+    var c=b64(new Uint8Array(await crypto.subtle.encrypt({name:'RSA-OAEP'},k,new TextEncoder().encode(JSON.stringify(['ubs',u,b64(d)])))));
+    var t='Pedido de acesso: Guia da UBS\nNome: '+$('nn').value.trim()+'\nUsuário: '+u+'\nCódigo: '+c;
+    $('pt').value=t;$('wa').href='https://wa.me/?text='+encodeURIComponent(t);$('cp').textContent='Copiar pedido';
+    $('ns').value=$('nr').value='';$('u').value=u;tela('p');
+  }catch(x){diz('Não consegui criar o pedido. Confira a internet e tente de novo.',true)}
+  $('nb').disabled=false;
+});
+$('cp').addEventListener('click',async function(){
+  try{await navigator.clipboard.writeText($('pt').value)}catch(e){$('pt').select();document.execCommand('copy')}
+  $('cp').textContent='Copiado';
+});
 if(lida())abre();else pede('');
 })();
 </script></body></html>
