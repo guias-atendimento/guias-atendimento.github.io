@@ -59,6 +59,7 @@ async function abre(senha){
 }
 var m=/^#s=(.+)$/.exec(location.hash),s=null;
 if(m){try{s=norm(decodeURIComponent(m[1]))}catch(e){}history.replaceState(null,'',location.pathname+location.search)}
+window.addEventListener('hashchange',function(){if(/^#s=/.test(location.hash))location.reload()});
 s=s||lida();
 $('f').addEventListener('submit',function(e){e.preventDefault();var v=norm($('s').value);if(v)abre(v)});
 if(s)abre(s);else pede('');
